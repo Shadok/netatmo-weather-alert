@@ -988,9 +988,11 @@ class HomesData:
         #
         self.getAuthToken = authData.accessToken
         postParams = {
-                "access_token" : self.getAuthToken,
-                "home_id": home
-                }
+            "access_token": self.getAuthToken
+        }
+
+        if home is not None:
+            postParams["home_id"] = home
         #
         resp = postRequest("Module", _GETHOMES_DATA, postParams)
 #        self.rawData = resp['body']['devices']
