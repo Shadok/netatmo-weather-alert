@@ -57,4 +57,41 @@ for station in weather.rawData :
                 sendMail( "[Netatmo] Module " + module['module_name'] + " injoignable !", "Injoignable depuis " + datetime.utcfromtimestamp( module['last_message'] ).strftime('%d-%m-%Y %H:%M:%S') + " UTC. Sa batterie etait a " + str( module['battery_percent'] ) + " %." )
             elif module['battery_percent'] < 10 :
                 sendMail( "[Netatmo] Remplacer les piles du module " + module['module_name'], "Sa batterie est a " + str( module['battery_percent'] ) + " % !" )
+
+# Têtes thermostatiques (NRV) : noms via HomesData, état via HomeStatus
+# (nécessite le scope read_thermostat sur le refresh token)
+LOW_BATTERY_STATES = ( "low", "very_low" )
+ERROR_KEYWORDS = ( "error", "fail", "fault", "calibrat" )
+
+def valveErrors( module, room ):
+    """ Anomalies d'une tete : piece injoignable, ou tout champ d'erreur renseigne par l'API """
+    errors = []
+    if room is not None and not room.get('reachable', True) :
+        errors.append( "piece injoignable" )
+    # L'API ne documente pas de champ d'erreur pour les NRV : on remonte tout champ suspect non vide
+    for source, data in ( ( "tete", module ), ( "piece", room or {} ) ) :
+        for key, value in data.items() :
+            if any( k in key.lower() for k in ERROR_KEYWORDS ) and value not in ( None, False, 0, "", [], {}, "ok", "OK" ) :
+                errors.append( source + " : " + key + " = " + str( value ) )
+    return errors
+
+homes = lnetatmo.HomesData(authorization)
+for home in homes.rawData :
+    valves = { m['id'] : m for m in home.get('modules', []) if m.get('type') == 'NRV' }
+    if not valves :
+        continue
+    status = lnetatmo.HomeStatus(authorization, home['id'])
+    rooms = { r['id'] : r for r in status.rooms }
+    for module in status.modules :
+        if module['id'] not in valves :
+            continue
+        name = valves[module['id']].get('name', module['id'])
+        if not module.get('reachable', False) :
+            sendMail( "[Netatmo] Tete thermostatique " + name + " injoignable !", "Injoignable. Sa batterie etait a " + str( module.get('battery_state', 'inconnu') ) + "." )
+            continue
+        errors = valveErrors( module, rooms.get( valves[module['id']].get('room_id') ) )
+        if errors :
+            sendMail( "[Netatmo] Tete thermostatique " + name + " en erreur !", "<br>".join( errors ) )
+        if module.get('battery_state') in LOW_BATTERY_STATES :
+            sendMail( "[Netatmo] Remplacer les piles de la tete thermostatique " + name, "Sa batterie est a " + str( module['battery_state'] ) + " (" + str( module.get('battery_level', '?') ) + " mV) !" )
 sys.exit()
